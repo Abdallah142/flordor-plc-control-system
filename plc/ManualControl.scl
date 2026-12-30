@@ -1,0 +1,29 @@
+// TIA Portal: FB "ManualControl" (SCL). Call it LAST in OB1.
+// Static: wd : TON;  lastHb : Bool;  wasManual : Bool;
+#wd(IN := (%M202.1 = #lastHb), PT := T#3S);   // heartbeat stopped changing
+#lastHb := %M202.1;
+
+IF #wd.Q OR %M0.0 OR %M0.2 OR %M1.0 THEN     // lost link / auto run / stop / emergency
+    %M202.0 := FALSE;
+END_IF;
+IF NOT %M202.0 THEN
+    %MW200 := 0;
+END_IF;
+
+IF %M202.0 OR #wasManual THEN                 // one extra scan to switch outputs off
+    %Q0.0 := %M200.0;   // Water pump
+    %Q0.1 := %M200.1;   // Valve 5
+    %Q0.2 := %M200.2;   // Alcohol 96% pump
+    %Q0.3 := %M200.3;   // Alcohol 99% pump
+    %Q0.4 := %M200.4;   // Oil pump
+    %Q0.5 := %M200.5;   // Oil valve
+    %Q1.3 := %M201.3;   // Chem 1 pump
+    %Q1.4 := %M201.4;   // Chem 2 pump
+    %Q1.5 := %M201.5;   // Chem 3 pump
+    %Q1.6 := %M201.6;   // Chem 4 pump
+    %Q1.7 := %M201.7;   // Chem 5 pump
+    %Q1.0 := %M201.0;   // Chem 6 pump
+    %Q1.1 := %M201.1;   // Chem 7 pump
+    %Q1.2 := %M201.2;   // Chem 8 pump
+END_IF;
+#wasManual := %M202.0;

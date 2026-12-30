@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FLORE D'OR — Production Control HMI</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Playfair Display for luxury brand wordmark, Cairo for Arabic RTL, Inter/JetBrains Mono for crisp HMI readability -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            navy: {
+              950: '#07111E',
+              900: '#0B192C',
+              800: '#102A43',
+              700: '#1A3B5C',
+            },
+            gold: {
+              400: '#E2C068',
+              500: '#D4AF37',
+              600: '#C5A059',
+              700: '#9E7D3B',
+            }
+          },
+          fontFamily: {
+            brand: ['"Playfair Display"', 'serif'],
+            sans: ['"Cairo"', 'Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', '"Cairo"', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Custom subtle scrollbar & tactile button effects for tablet HMI */
+    body {
+      font-family: 'Cairo', 'Inter', sans-serif;
+      background-color: #07111E;
+      color: #F8FAFC;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html[dir="rtl"] .font-mono,
+    html[dir="rtl"] input[type="number"],
+    html[dir="rtl"] #pin-input {
+      font-family: 'JetBrains Mono', 'Cairo', sans-serif;
+      font-variant-numeric: tabular-nums;
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+
+    html[dir="ltr"] .font-mono {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tactile-btn {
+      transition: transform 0.08s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    }
+    .tactile-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* Glassmorphic industrial card */
+    .hmi-card {
+      background: linear-gradient(145deg, rgba(16, 42, 67, 0.85), rgba(11, 25, 44, 0.95));
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(10px);
+    }
+
+    .hmi-card-light {
+      background: #F8FAFC;
+      color: #0B192C;
+      border: 1px solid rgba(11, 25, 44, 0.12);
+    }
+
+    /* Custom Toggle Switch */
+    .toggle-checkbox:checked {
+      right: 0;
+      border-color: #10B981;
+    }
+    .toggle-checkbox:checked + .toggle-label {
+      background-color: #10B981;
+    }
+
+    /* Range Slider Styling */
+    input[type="range"].gold-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 10px;
+      border-radius: 999px;
+      background: #1A3B5C;
+      outline: none;
+    }
+    input[type="range"].gold-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #E2C068, #C5A059);
+      border: 3px solid #0B192C;
+      box-shadow: 0 0 12px rgba(212, 175, 55, 0.55);
+      cursor: pointer;
+    }
+
+    /* Subtle pulse for active LEDs */
+    @keyframes ledPulse {
+      0%, 100% { opacity: 1; box-shadow: 0 0 10px currentColor; }
+      50% { opacity: 0.65; box-shadow: 0 0 3px currentColor; }
+    }
+    .led-pulse {
+      animation: ledPulse 1.4s infinite ease-in-out;
+    }
+
+    /* Slim custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0B192C;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1A3B5C;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-navy-800 via-navy-900 to-navy-950">
+
+  <!-- ==================== 1. LOCK / LOGIN SCREEN OVERLAY ==================== -->
+  <div id="login-screen" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-navy-950/95 backdrop-blur-md transition-opacity duration-300">
+    <div class="w-full max-w-md hmi-card rounded-3xl p-6 sm:p-8 border border-gold-500/40 relative overflow-hidden">
+      <!-- Decorative top gold accent line -->
+      <div class="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-gold-700 via-gold-400 to-gold-700"></div>
+
+      <!-- Brand Header -->
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-navy-800 border border-gold-500/40 mb-3 shadow-lg">
+          <svg class="w-8 h-8 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25c-2.8 4.2-6 7.5-6 11.25a6 6 0 0012 0c0-3.75-3.2-7.05-6-11.25z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 15.75a3.75 3.75 0 003.75 0" />
+          </svg>
+        </div>
+        <h1 class="font-brand text-3xl sm:text-4xl font-bold tracking-wider text-gold-400">FLORE D'OR</h1>
+        <p data-i18n="loginSubtitle" class="text-xs font-semibold tracking-[0.22em] text-slate-300 uppercase mt-1.5">Production Control System</p>
+        <p class="text-[11px] text-gold-500/80 font-mono mt-0.5">MIXING LINE 1 • S7-1212C + NODE-RED</p>
+      </div>
+
+      <!-- PIN Input Display -->
+      <div class="mb-4">
+        <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5 px-1">
+          <span data-i18n="enterPin">ENTER OPERATOR PIN</span>
+          <span data-i18n="demoPin" class="font-mono text-gold-400">Demo PIN: 1234</span>
+        </div>
+        <div class="relative">
+          <input
+            id="pin-input"
+            type="password"
+            maxlength="8"
+            placeholder="••••"
+            readonly
+            class="w-full text-center font-mono text-2xl tracking-[0.5em] py-3.5 px-4 rounded-2xl bg-navy-950 border border-navy-700 text-gold-400 focus:outline-none focus:border-gold-500 shadow-inner"
+          />
+          <button onclick="clearPin()" data-i18n="clrBtn" class="absolute end-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-navy-800">
+            CLR
+          </button>
+        </div>
+        <p id="login-error" class="text-red-400 text-xs text-center mt-2 h-4 font-medium"></p>
+      </div>
+
+      <!-- On-Screen Touch Numeric Keypad -->
+      <div class="grid grid-cols-3 gap-2.5 mb-5">
+        <button onclick="pressPin('1')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">1</button>
+        <button onclick="pressPin('2')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">2</button>
+        <button onclick="pressPin('3')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">3</button>
+        <button onclick="pressPin('4')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">4</button>
+        <button onclick="pressPin('5')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">5</button>
+        <button onclick="pressPin('6')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">6</button>
+        <button onclick="pressPin('7')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">7</button>
+        <button onclick="pressPin('8')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">8</button>
+        <button onclick="pressPin('9')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">9</button>
+        <button onclick="backspacePin()" data-i18n="delBtn" class="tactile-btn py-3.5 rounded-xl bg-navy-900 hover:bg-navy-700 border border-navy-700 text-sm font-semibold text-slate-300 shadow">⌫ DEL</button>
+        <button onclick="pressPin('0')" class="tactile-btn py-3.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xl font-bold text-white shadow">0</button>
+        <button onclick="attemptLogin()" data-i18n="loginBtn" class="tactile-btn py-3.5 rounded-xl bg-gradient-to-br from-gold-400 to-gold-600 hover:brightness-110 text-navy-950 font-extrabold text-sm tracking-wide shadow-lg">LOGIN</button>
+      </div>
+
+      <!-- Connection Status Footer -->
+      <div class="flex items-center justify-between text-xs pt-3 border-t border-navy-700/70">
+        <div class="flex items-center gap-2">
+          <span id="login-ws-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 led-pulse"></span>
+          <span id="login-ws-text" class="text-slate-300 font-medium">Simulation Mode Ready</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <button onclick="toggleLanguage()" class="text-gold-400 hover:text-gold-300 font-bold">
+            <span data-i18n="langSwitchLabel">العربية / EN</span>
+          </button>
+          <button onclick="openSettingsModal()" data-i18n="nodeRedWs" class="text-gold-400 hover:text-gold-300 underline underline-offset-2">
+            Node-RED WS
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. TOP HEADER BAR ==================== -->
+  <header class="w-full bg-navy-950/90 border-b border-gold-500/25 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 backdrop-blur-md">
+    <!-- Left: Brand -->
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-navy-800 border border-gold-500/40 flex items-center justify-center shadow">
+        <svg class="w-6 h-6 text-gold-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 2.25c-2.8 4.2-6 7.5-6 11.25a6 6 0 0012 0c0-3.75-3.2-7.05-6-11.25z" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-brand text-xl sm:text-2xl font-bold tracking-wider text-gold-400 leading-none">FLORE D'OR</span>
+          <span data-i18n="lineBadge" class="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-navy-800 text-gold-400 border border-gold-500/30">LINE 1</span>
+        </div>
+        <p data-i18n="headerSubtitle" class="text-[11px] text-slate-400 tracking-wide mt-0.5">Automated Fluid Dosing &amp; Mixing HMI</p>
+      </div>
+    </div>
+
+    <!-- Right: Status, Clock, Language Switch, WS Config, Logout -->
+    <div class="flex items-center flex-wrap gap-2 sm:gap-3">
+      <!-- Live Clock -->
+      <div class="hidden md:flex flex-col text-end pe-3 border-e border-navy-700">
+        <span id="live-time" class="font-mono text-sm font-bold text-white leading-tight">--:--:--</span>
+        <span id="live-date" class="text-[11px] text-slate-400">-- --- ----</span>
+      </div>
+
+      <!-- Language Toggle Button (العربية / EN) -->
+      <button
+        id="lang-toggle-btn"
+        onclick="toggleLanguage()"
+        class="tactile-btn flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-gold-500/20 to-gold-600/20 hover:from-gold-500/35 hover:to-gold-600/35 border border-gold-500/50 text-xs font-extrabold text-gold-300"
+        title="Switch Language / تغيير اللغة"
+      >
+        <svg class="w-4 h-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 100-18 9 9 0 000 18z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a15.3 15.3 0 014 9 15.3 15.3 0 01-4 9 15.3 15.3 0 01-4-9 15.3 15.3 0 014-9z" />
+        </svg>
+        <span id="lang-btn-text">العربية / EN</span>
+      </button>
+
+      <!-- WebSocket / Node-RED Connection Badge -->
+      <button onclick="openSettingsModal()" class="tactile-btn flex items-center gap-2 px-3 py-2 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xs font-semibold">
+        <span id="header-ws-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 led-pulse"></span>
+        <span id="header-ws-label" class="text-slate-200">SIMULATION</span>
+      </button>
+
+      <!-- User Badge -->
+      <div class="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-navy-900 border border-navy-700 text-xs">
+        <svg class="w-4 h-4 text-gold-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0" />
+        </svg>
+        <span data-i18n="adminRole" class="text-slate-200 font-medium">System Admin</span>
+      </div>
+
+      <!-- Lock Button -->
+      <button onclick="lockScreen()" class="tactile-btn flex items-center gap-1.5 px-3 py-2 rounded-xl bg-navy-800 hover:bg-red-900/50 border border-gold-500/30 hover:border-red-500/50 text-xs font-semibold text-gold-400 hover:text-red-300">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+        </svg>
+        <span data-i18n="lockBtn">Lock</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 3. MAIN HMI DASHBOARD GRID ==================== -->
+  <main class="flex-1 w-full max-w-[1600px] mx-auto p-3 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+
+    <!-- ============ LEFT COLUMN: CONTROL, QR SCANNER, OIL SCALE ============ -->
+    <section class="lg:col-span-4 flex flex-col gap-4 sm:gap-5">
+
+      <!-- Card A: SYSTEM CONTROL -->
+      <div class="hmi-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3.5">
+          <h2 class="text-xs font-bold tracking-[0.18em] text-gold-400 uppercase flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5.636 5.636a9 9 0 1012.728 0M12 3v9" />
+            </svg>
+            <span data-i18n="systemControl">System Control</span>
+          </h2>
+          <div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-navy-950 border border-navy-700">
+            <span id="sys-led" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+            <span id="sys-state-badge" class="font-mono text-[11px] font-bold text-slate-300">IDLE</span>
+          </div>
+        </div>
+
+        <!-- Step Status Banner -->
+        <div class="mb-4 p-3 rounded-xl bg-navy-950 border border-navy-700 flex items-center justify-between">
+          <span data-i18n="currentStep" class="text-[11px] text-slate-400 uppercase font-semibold">Current Step</span>
+          <span id="current-step-text" class="font-mono text-xs sm:text-sm font-bold text-gold-400">STEP 0: READY</span>
+        </div>
+
+        <!-- Tactile START & STOP / E-STOP Buttons -->
+        <div class="grid grid-cols-2 gap-3">
+          <button
+            id="btn-start"
+            onclick="cmdStart()"
+            class="tactile-btn py-5 px-4 rounded-2xl bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-400 hover:to-emerald-600 text-white font-extrabold text-lg tracking-wider shadow-[0_8px_20px_rgba(16,185,129,0.35)] border border-emerald-300/40 flex flex-col items-center justify-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <span data-i18n="startBtn">START</span>
+          </button>
+
+          <button
+            id="btn-stop"
+            onclick="cmdStop()"
+            class="tactile-btn py-5 px-4 rounded-2xl bg-gradient-to-b from-red-500 to-red-700 hover:from-red-400 hover:to-red-600 text-white font-extrabold text-lg tracking-wider shadow-[0_8px_20px_rgba(239,68,68,0.35)] border border-red-300/40 flex flex-col items-center justify-center gap-1"
+          >
+            <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+            <span data-i18n="stopBtn">STOP / E-STOP</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Card B: QR SCANNER & OIL VERIFICATION -->
+      <div class="hmi-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-bold tracking-[0.18em] text-gold-400 uppercase flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 14.625h2.25v2.25H13.5v-2.25zM18 14.625h2.25v2.25H18v-2.25zM13.5 19.125h2.25v2.25H13.5v-2.25zM18 19.125h2.25v2.25H18v-2.25z" />
+            </svg>
+            <span data-i18n="qrTitle">Oil QR Verification</span>
+          </h2>
+          <span id="qr-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40">
+            WAITING
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5 mb-3.5 text-xs">
+          <div class="p-2.5 rounded-xl bg-navy-950 border border-navy-700">
+            <p data-i18n="expectedRecipe" class="text-[10px] text-slate-400 uppercase mb-1">Expected Recipe</p>
+            <p id="qr-expected" class="font-mono font-bold text-gold-400 text-sm">OIL-FD-042</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-navy-950 border border-navy-700">
+            <p data-i18n="scannedCode" class="text-[10px] text-slate-400 uppercase mb-1">Scanned Code</p>
+            <p id="qr-scanned" class="font-mono font-bold text-slate-300 text-sm">---</p>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <button onclick="simulateQR(true)" data-i18n="simMatch" class="tactile-btn flex-1 py-2.5 px-3 rounded-xl bg-navy-800 hover:bg-emerald-900/50 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">
+            Simulate Match
+          </button>
+          <button onclick="simulateQR(false)" data-i18n="simMismatch" class="tactile-btn flex-1 py-2.5 px-3 rounded-xl bg-navy-800 hover:bg-red-900/50 border border-red-500/40 text-red-300 text-xs font-semibold">
+            Simulate Mismatch
+          </button>
+        </div>
+      </div>
+
+      <!-- Card C: LIVE OIL SCALE -->
+      <div class="hmi-card rounded-2xl p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold tracking-[0.18em] text-gold-400 uppercase flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.97A48.416 48.416 0 0012 4.5c-2.291 0-4.545.16-6.75.47m13.5 0c1.01.143 2.01.317 3 .52m-3-.52l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.988 5.988 0 01-2.031.352 5.988 5.988 0 01-2.031-.352c-.483-.174-.711-.703-.59-1.202L18.75 4.971zm-16.5.52c.99-.203 1.99-.377 3-.52m0 0l2.62 10.726c.122.499-.106 1.028-.589 1.202a5.989 5.989 0 01-2.031.352 5.989 5.989 0 01-2.031-.352c-.483-.174-.711-.703-.59-1.202L5.25 4.971z" />
+            </svg>
+            <span data-i18n="liveScale">Live Oil Scale</span>
+          </h2>
+          <button onclick="cmdTare()" data-i18n="tareBtn" class="tactile-btn px-3 py-1 rounded-lg bg-navy-800 hover:bg-navy-700 border border-gold-500/40 text-gold-400 text-[11px] font-bold uppercase tracking-wider">
+            TARE
+          </button>
+        </div>
+
+        <!-- Digital Readout -->
+        <div class="p-3.5 rounded-2xl bg-navy-950 border border-navy-700 flex items-baseline justify-between mb-3 shadow-inner">
+          <div class="flex items-baseline gap-2">
+            <span id="scale-readout" class="font-mono text-4xl sm:text-5xl font-bold text-emerald-400 tracking-tight">0.000</span>
+            <span data-i18n="kgUnit" class="font-mono text-lg text-slate-400">kg</span>
+          </div>
+          <div class="text-end">
+            <span id="scale-wd-dot" class="inline-block w-2 h-2 rounded-full bg-slate-600 me-1"></span>
+            <span data-i18n="wdPulse" class="text-[10px] font-mono text-slate-400">WD PULSE</span>
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full h-3 rounded-full bg-navy-950 border border-navy-700 overflow-hidden mb-3">
+          <div id="scale-progress" class="h-full bg-gradient-to-r from-gold-600 via-gold-400 to-emerald-400 transition-all duration-150" style="width: 0%;"></div>
+        </div>
+
+        <!-- Target & Coast Controls -->
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="flex items-center justify-between p-2 rounded-xl bg-navy-950 border border-navy-700">
+            <span data-i18n="targetKg" class="text-slate-400">Target (kg)</span>
+            <input id="oil-target-input" type="number" step="0.1" min="0.1" max="50" value="1.5" onchange="updateRecipeUI()" class="w-16 text-end font-mono font-bold text-white bg-transparent border-b border-gold-500/40 focus:outline-none" />
+          </div>
+          <div class="flex items-center justify-between p-2 rounded-xl bg-navy-950 border border-navy-700">
+            <span data-i18n="coastKg" class="text-slate-400">Coast (kg)</span>
+            <input id="oil-coast-input" type="number" step="0.01" min="0" max="0.5" value="0.05" onchange="updateRecipeUI()" class="w-16 text-end font-mono font-bold text-amber-300 bg-transparent border-b border-gold-500/40 focus:outline-none" />
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ============ RIGHT COLUMN: RECIPE SETTINGS & 6 CHEMICALS ============ -->
+    <section class="lg:col-span-8 flex flex-col gap-4 sm:gap-5">
+
+      <!-- Top Row: Basic Ratio + Donut Chart -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
+
+        <!-- Basic Ratio + Water / Alcohol Timers -->
+        <div class="md:col-span-8 hmi-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+          <div>
+            <h2 class="text-xs font-bold tracking-[0.18em] text-gold-400 uppercase mb-3 flex items-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+              </svg>
+              <span data-i18n="basicRatioTitle">Basic Ratio &amp; Base Solvents</span>
+            </h2>
+
+            <!-- Oil Slider -->
+            <div class="mb-4">
+              <div class="flex items-center justify-between text-sm mb-2">
+                <span data-i18n="oilPercentage" class="font-semibold text-slate-200">Oil Percentage</span>
+                <span id="oil-pct-display" class="font-mono text-xl font-bold text-gold-400">40.0%</span>
+              </div>
+              <input id="oil-slider" type="range" min="0" max="100" value="40" oninput="onOilSliderChange(this.value)" class="w-full gold-slider" />
+            </div>
+          </div>
+
+          <!-- Water & Alcohol Timer Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Water -->
+            <div class="p-3 rounded-xl bg-navy-950 border border-navy-700 flex items-center justify-between">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="water-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span data-i18n="waterLine" class="text-xs font-bold text-white uppercase">Water Line</span>
+                </div>
+                <div class="flex items-center gap-1.5 mt-1.5">
+                  <span data-i18n="timerLabel" class="text-[11px] text-slate-400">Timer:</span>
+                  <input id="water-timer" type="number" min="1" max="120" value="4" class="w-12 text-center font-mono text-xs font-bold text-sky-300 bg-navy-800 rounded px-1 py-0.5 border border-navy-700" />
+                  <span data-i18n="secUnit" class="text-[11px] text-slate-400">sec</span>
+                </div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input id="water-toggle" type="checkbox" checked onchange="toggleBaseLine('water', this.checked)" class="sr-only peer" />
+                <div class="w-12 h-6 bg-navy-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-6 rtl:peer-checked:after:-translate-x-6 after:content-[''] after:absolute after:top-0.5 after:start-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 border border-navy-700"></div>
+              </label>
+            </div>
+
+            <!-- Alcohol -->
+            <div class="p-3 rounded-xl bg-navy-950 border border-navy-700 flex items-center justify-between">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="alcohol-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  <span data-i18n="alcoholLine" class="text-xs font-bold text-white uppercase">Alcohol Line</span>
+                </div>
+                <div class="flex items-center gap-1.5 mt-1.5">
+                  <span data-i18n="timerLabel" class="text-[11px] text-slate-400">Timer:</span>
+                  <input id="alcohol-timer" type="number" min="1" max="120" value="3" class="w-12 text-center font-mono text-xs font-bold text-purple-300 bg-navy-800 rounded px-1 py-0.5 border border-navy-700" />
+                  <span data-i18n="secUnit" class="text-[11px] text-slate-400">sec</span>
+                </div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input id="alcohol-toggle" type="checkbox" checked onchange="toggleBaseLine('alcohol', this.checked)" class="sr-only peer" />
+                <div class="w-12 h-6 bg-navy-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-6 rtl:peer-checked:after:-translate-x-6 after:content-[''] after:absolute after:top-0.5 after:start-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 border border-navy-700"></div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Total Mix Ratio Donut Chart -->
+        <div class="md:col-span-4 hmi-card rounded-2xl p-4 sm:p-5 flex flex-col items-center justify-center">
+          <h2 data-i18n="totalMixRatio" class="text-xs font-bold tracking-[0.18em] text-gold-400 uppercase mb-2">Total Mix Ratio</h2>
+          <div class="relative w-36 h-36 flex items-center justify-center">
+            <svg viewBox="0 0 36 36" class="w-full h-full -rotate-90">
+              <circle cx="18" cy="18" r="15.915" fill="transparent" stroke="#1A3B5C" stroke-width="3.6" />
+              <circle id="donut-oil-arc" cx="18" cy="18" r="15.915" fill="transparent" stroke="#D4AF37" stroke-width="3.6" stroke-dasharray="40 60" stroke-linecap="round" class="transition-all duration-300" />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span id="donut-oil-pct" class="font-mono text-2xl font-bold text-gold-400 leading-none">40%</span>
+              <span data-i18n="oilShort" class="text-[10px] font-semibold text-slate-400 uppercase mt-0.5">OIL</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-center gap-4 mt-2 text-xs">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-gold-500"></span>
+              <span class="text-slate-300"><span data-i18n="oilShort">Oil</span> <b id="legend-oil" class="font-mono text-white">40%</b></span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-navy-700 border border-slate-500"></span>
+              <span class="text-slate-300"><span data-i18n="chemShort">Chem</span> <b id="legend-chem" class="font-mono text-white">60%</b></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Row: 6 CHEMICAL INGREDIENTS -->
+      <div class="hmi-card rounded-2xl p-4 sm:p-5 flex-1">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-xs font-bold tracking-[0.18em] text-gold-400 uppercase flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 014.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0112 15a9.065 9.065 0 00-6.23.693L5 14.5m14.8.8l1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0112 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5" />
+            </svg>
+            <span data-i18n="chemicalsTitle">Chemical Ingredients (6 Lines)</span>
+          </h2>
+          <span id="active-chems-summary" class="font-mono text-xs px-2.5 py-1 rounded-lg bg-navy-950 border border-navy-700 text-slate-300">
+            4 / 6 ACTIVE
+          </span>
+        </div>
+
+        <!-- 6 Cards Container (populated dynamically by JS) -->
+        <div id="chemicals-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- ==================== 4. COMPACT EVENT / ALARM LOG BAR ==================== -->
+  <footer class="w-full bg-navy-950/95 border-t border-navy-700 px-4 sm:px-6 py-2.5">
+    <div class="max-w-[1600px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-2 overflow-hidden">
+        <span data-i18n="eventLogBadge" class="px-2 py-0.5 rounded bg-navy-800 text-gold-400 font-mono font-bold text-[10px] shrink-0">EVENT LOG</span>
+        <span id="latest-log" class="font-mono text-slate-300 truncate">[SYSTEM] HMI initialized. Ready in Simulation Mode (Demo PIN: 1234).</span>
+      </div>
+      <div class="flex items-center gap-3 shrink-0 text-[11px] font-mono text-slate-400">
+        <span><span data-i18n="plcLabel">PLC</span>: <b class="text-emerald-400">S7-1212C</b></span>
+        <span>•</span>
+        <span>WS: <b id="footer-ws-url" class="text-gold-400">ws://192.168.1.100:1880/ws/floredor</b></span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== 5. NODE-RED WEBSOCKET SETTINGS MODAL ==================== -->
+  <div id="ws-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="w-full max-w-md hmi-card rounded-2xl p-6 border border-gold-500/40">
+      <div class="flex items-center justify-between mb-4">
+        <h3 data-i18n="wsModalTitle" class="text-sm font-bold tracking-wider uppercase text-gold-400">Node-RED WebSocket Bridge</h3>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+      <p data-i18n="wsModalDesc" class="text-xs text-slate-300 mb-3">
+        Enter the WebSocket URL of your Node-RED server on the same Wi-Fi network. If unreachable, the HMI automatically runs in realistic <b>Simulation Mode</b>.
+      </p>
+      <label data-i18n="wsUrlLabel" class="block text-[11px] uppercase text-slate-400 mb-1">WebSocket Endpoint URL</label>
+      <input
+        id="ws-url-input"
+        type="text"
+        value="ws://192.168.1.100:1880/ws/floredor"
+        class="w-full font-mono text-sm px-3 py-2.5 rounded-xl bg-navy-950 border border-navy-700 text-gold-400 focus:outline-none focus:border-gold-500 mb-4"
+      />
+      <div class="flex gap-2.5">
+        <button onclick="connectWebSocket()" data-i18n="connectLiveBtn" class="tactile-btn flex-1 py-2.5 rounded-xl bg-gradient-to-r from-gold-500 to-gold-600 text-navy-950 font-bold text-xs uppercase">
+          Connect Live
+        </button>
+        <button onclick="useSimulationMode()" data-i18n="useSimBtn" class="tactile-btn flex-1 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-slate-200 font-bold text-xs uppercase">
+          Use Simulation
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 6. APPLICATION LOGIC & SIMULATION ENGINE ==================== -->
+  <script>
+    // ---------- I18N DICTIONARY (ARABIC RTL / ENGLISH LTR) ----------
+    const I18N = {
+      en: {
+        docTitle: "FLORE D'OR — Production Control HMI",
+        langSwitchLabel: "العربية / EN",
+        loginSubtitle: "Production Control System",
+        enterPin: "ENTER OPERATOR PIN",
+        demoPin: "Demo PIN: 1234",
+        clrBtn: "CLR",
+        delBtn: "⌫ DEL",
+        loginBtn: "LOGIN",
+        nodeRedWs: "Node-RED WS",
+        wsReady: "Simulation Mode Ready",
+        wsConnected: "Connected to Node-RED",
+        lineBadge: "LINE 1",
+        headerSubtitle: "Automated Fluid Dosing & Mixing HMI",
+        wsSimBadge: "SIMULATION",
+        wsLiveBadge: "LIVE NODE-RED",
+        adminRole: "System Admin",
+        lockBtn: "Lock",
+        systemControl: "System Control",
+        currentStep: "Current Step",
+        startBtn: "START",
+        stopBtn: "STOP / E-STOP",
+        qrTitle: "Oil QR Verification",
+        expectedRecipe: "Expected Recipe",
+        scannedCode: "Scanned Code",
+        simMatch: "Simulate Match",
+        simMismatch: "Simulate Mismatch",
+        liveScale: "Live Oil Scale",
+        tareBtn: "TARE",
+        kgUnit: "kg",
+        wdPulse: "WD PULSE",
+        targetKg: "Target (kg)",
+        coastKg: "Coast (kg)",
+        basicRatioTitle: "Basic Ratio & Base Solvents",
+        oilPercentage: "Oil Percentage",
+        waterLine: "Water Line",
+        alcoholLine: "Alcohol Line",
+        timerLabel: "Timer:",
+        secUnit: "sec",
+        totalMixRatio: "Total Mix Ratio",
+        oilShort: "OIL",
+        chemShort: "CHEM",
+        chemicalsTitle: "Chemical Ingredients (6 Lines)",
+        activeBadge: "ACTIVE",
+        inactiveBadge: "INACTIVE",
+        activeSummary: (n) => `${n} / 6 ACTIVE`,
+        eventLogBadge: "EVENT LOG",
+        plcLabel: "PLC",
+        wsModalTitle: "Node-RED WebSocket Bridge",
+        wsModalDesc: "Enter the WebSocket URL of your Node-RED server on the same Wi-Fi network. If unreachable, the HMI automatically runs in realistic Simulation Mode.",
+        wsUrlLabel: "WebSocket Endpoint URL",
+        connectLiveBtn: "Connect Live",
+        useSimBtn: "Use Simulation",
+        invalidPin: "Invalid PIN. Use Demo PIN: 1234",
+        stepReady: "STEP 0: READY",
+        stepStopped: "STEP 0: STOPPED",
+        stepOil: "STEP 10: OIL DOSING",
+        stepWater: "STEP 20: WATER DOSING",
+        stepAlcohol: "STEP 30: ALCOHOL DOSING",
+        stepChem: (code, name) => `STEP 40: ${code} ${name}`,
+        stepDone: "STEP 100: BATCH COMPLETE",
+        stepQrLock: "ALARM: QR MISMATCH / WAIT",
+        badgeIdle: "IDLE",
+        badgeRunning: "RUNNING",
+        badgeStopped: "STOPPED",
+        badgeDone: "DONE",
+        badgeLocked: "LOCKED",
+        qrWaiting: "WAITING",
+        qrMatch: "MATCH",
+        qrMismatch: "MISMATCH",
+        chemNames: ["ALOE", "JOJOBA", "ARGAN", "LAVENDER", "VIT-E", "OLIVE"],
+        logInit: "HMI initialized. Ready in Simulation Mode (Demo PIN: 1234).",
+        logAuth: "Operator authenticated (System Admin).",
+        logLocked: "HMI locked by operator.",
+        logQrMatch: (code) => `QR MATCH verified: ${code}`,
+        logQrMismatch: (exp, got) => `QR MISMATCH! Expected ${exp}, got ${got}`,
+        logTare: "Oil scale tared to 0.000 kg.",
+        logBlockedQr: "BLOCKED: Scan matching Oil QR code before starting!",
+        logStartOil: "Batch started — Step 10: Dosing Oil...",
+        logStop: "STOP / E-STOP triggered. All valves & air closed.",
+        logOilCoast: (net, coast) => `Oil pre-close triggered at ${net} kg (Coast: ${coast} kg).`,
+        logWater: (t) => `Step 20: Water dosing for ${t}s...`,
+        logAlcohol: (t) => `Step 30: Alcohol dosing for ${t}s...`,
+        logChem: (code, name) => `Step 40: Dosing ${code} ${name}...`,
+        logDone: "Batch dosing completed successfully."
+      },
+      ar: {
+        docTitle: "فلور دور — لوحة تحكم الإنتاج HMI",
+        langSwitchLabel: "EN / العربية",
+        loginSubtitle: "نظام التحكم في الإنتاج",
+        enterPin: "أدخل رمز المشغل (PIN)",
+        demoPin: "رمز تجريبي: 1234",
+        clrBtn: "مسح",
+        delBtn: "⌫ حذف",
+        loginBtn: "دخول",
+        nodeRedWs: "ربط Node-RED",
+        wsReady: "وضع المحاكاة جاهز",
+        wsConnected: "متصل بـ Node-RED",
+        lineBadge: "خط 1",
+        headerSubtitle: "تحكم آلي في الجرعات والمزج الصناعي",
+        wsSimBadge: "محاكاة",
+        wsLiveBadge: "مباشر Node-RED",
+        adminRole: "مسؤول النظام",
+        lockBtn: "قفل",
+        systemControl: "التحكم بالنظام",
+        currentStep: "الخطوة الحالية",
+        startBtn: "تشغيل",
+        stopBtn: "إيقاف / طوارئ",
+        qrTitle: "التحقق من QR الزيت",
+        expectedRecipe: "الكود المطلوب",
+        scannedCode: "الكود المقروء",
+        simMatch: "محاكاة تطابق",
+        simMismatch: "محاكاة عدم تطابق",
+        liveScale: "ميزان الزيت المباشر",
+        tareBtn: "تصفير",
+        kgUnit: "كجم",
+        wdPulse: "نبضة Watchdog",
+        targetKg: "المطلوب (كجم)",
+        coastKg: "تعويض القفل",
+        basicRatioTitle: "النسب الأساسية والمذيبات",
+        oilPercentage: "نسبة الزيت",
+        waterLine: "خط المياه",
+        alcoholLine: "خط الكحول",
+        timerLabel: "الزمن:",
+        secUnit: "ث",
+        totalMixRatio: "إجمالي نسبة المزج",
+        oilShort: "زيت",
+        chemShort: "كيميكال",
+        chemicalsTitle: "الإضافات الكيميائية (6 خطوط)",
+        activeBadge: "نشط",
+        inactiveBadge: "متوقف",
+        activeSummary: (n) => `${n} / 6 نشط`,
+        eventLogBadge: "سجل الأحداث",
+        plcLabel: "PLC",
+        wsModalTitle: "إعداد اتصال Node-RED WebSocket",
+        wsModalDesc: "أدخل رابط WebSocket الخاص بخادم Node-RED على نفس شبكة Wi-Fi. إذا لم يكن متاحاً، تعمل الواجهة تلقائياً بوضع المحاكاة.",
+        wsUrlLabel: "رابط WebSocket",
+        connectLiveBtn: "اتصال مباشر",
+        useSimBtn: "تشغيل المحاكاة",
+        invalidPin: "رمز غير صحيح. الرمز التجريبي: 1234",
+        stepReady: "خطوة 0: جاهز",
+        stepStopped: "خطوة 0: متوقف",
+        stepOil: "خطوة 10: ضخ الزيت",
+        stepWater: "خطوة 20: ضخ المياه",
+        stepAlcohol: "خطوة 30: ضخ الكحول",
+        stepChem: (code, name) => `خطوة 40: ${code} ${name}`,
+        stepDone: "خطوة 100: اكتملت الدفعة",
+        stepQrLock: "إنذار: عدم تطابق QR الزيت",
+        badgeIdle: "جاهز",
+        badgeRunning: "يعمل",
+        badgeStopped: "متوقف",
+        badgeDone: "مكتمل",
+        badgeLocked: "مقفل",
+        qrWaiting: "بانتظار المسح",
+        qrMatch: "مطابق",
+        qrMismatch: "غير مطابق",
+        chemNames: ["ألوفيرا", "جوجوبا", "أرجان", "لافندر", "فيتامين E", "زيتون"],
+        logInit: "تمت تهيئة الواجهة. وضع المحاكاة جاهز (الرمز التجريبي: 1234).",
+        logAuth: "تم تسجيل دخول المشغل (مسؤول النظام).",
+        logLocked: "تم قفل الشاشة بواسطة المشغل.",
+        logQrMatch: (code) => `تم التحقق من تطابق QR: ${code}`,
+        logQrMismatch: (exp, got) => `عدم تطابق QR! المطلوب ${exp} والمقروء ${got}`,
+        logTare: "تم تصفير ميزان الزيت إلى 0.000 كجم.",
+        logBlockedQr: "تم المنع: يجب مسح كود QR مطابق للزيت قبل التشغيل!",
+        logStartOil: "بدأت الدفعة — خطوة 10: ضخ الزيت...",
+        logStop: "تم تفعيل الإيقاف/الطوارئ. إغلاق المحابس والهواء فوراً.",
+        logOilCoast: (net, coast) => `إغلاق مبكر للزيت عند ${net} كجم (التعويض: ${coast} كجم).`,
+        logWater: (t) => `خطوة 20: ضخ المياه لمدة ${t} ث...`,
+        logAlcohol: (t) => `خطوة 30: ضخ الكحول لمدة ${t} ث...`,
+        logChem: (code, name) => `خطوة 40: ضخ ${code} ${name}...`,
+        logDone: "اكتملت دورة المزج بنجاح."
+      }
+    };
+
+    const STORAGE_KEYS = {
+      lang: 'floredor_hmi_lang',
+      wsUrl: 'floredor_hmi_ws_url'
+    };
+
+    let currentLang = localStorage.getItem(STORAGE_KEYS.lang) || 'en';
+    function t(key, ...args) {
+      const entry = I18N[currentLang]?.[key] ?? I18N.en[key];
+      return typeof entry === 'function' ? entry(...args) : entry;
+    }
+
+    // ---------- STATE ----------
+    const DEMO_PIN = '1234';
+    let pinBuffer = '';
+    let ws = null;
+    let isConnectedWS = false;
+
+    const state = {
+      running: false,
+      stepKey: 'stepReady',
+      stepChemMeta: null,
+      badgeKey: 'badgeIdle',
+      ledClass: 'w-2.5 h-2.5 rounded-full bg-slate-500',
+      oilPct: 40,
+      oilTargetKg: 1.5,
+      oilCoastKg: 0.05,
+      scaleGrossKg: 0.0,
+      scaleTareKg: 0.0,
+      expectedQR: 'OIL-FD-042',
+      scannedQR: '',
+      qrStatus: 'WAITING', // WAITING | MATCH | MISMATCH
+      water: { enabled: true, timer: 4 },
+      alcohol: { enabled: true, timer: 3 },
+      chemicals: [
+        { id: 1, code: 'C-1', name: 'ALOE',     enabled: true,  pct: 15, timer: 2.5, progress: 0, active: false },
+        { id: 2, code: 'C-2', name: 'JOJOBA',   enabled: false, pct: 8,  timer: 2.0, progress: 0, active: false },
+        { id: 3, code: 'C-3', name: 'ARGAN',    enabled: true,  pct: 12, timer: 2.5, progress: 0, active: false },
+        { id: 4, code: 'C-4', name: 'LAVENDER', enabled: true,  pct: 10, timer: 2.0, progress: 0, active: false },
+        { id: 5, code: 'C-5', name: 'VIT-E',    enabled: false, pct: 7,  timer: 1.5, progress: 0, active: false },
+        { id: 6, code: 'C-6', name: 'OLIVE',    enabled: true,  pct: 18, timer: 3.0, progress: 0, active: false },
+      ]
+    };
+
+    let simTimer = null;
+    let pulseToggle = false;
+
+    // ---------- LANGUAGE SWITCHER ----------
+    function applyLanguage(lang) {
+      currentLang = lang === 'ar' ? 'ar' : 'en';
+      localStorage.setItem(STORAGE_KEYS.lang, currentLang);
+
+      const htmlEl = document.documentElement;
+      htmlEl.lang = currentLang;
+      htmlEl.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
+      document.title = t('docTitle');
+
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const key = el.getAttribute('data-i18n');
+        el.textContent = t(key);
+      });
+
+      document.getElementById('lang-btn-text').textContent = t('langSwitchLabel');
+      setWsStatusUI(isConnectedWS, isConnectedWS ? t('wsLiveBadge') : t('wsSimBadge'));
+      evaluateQR();
+      refreshStepBadgeUI();
+      renderChemicals();
+    }
+
+    function toggleLanguage() {
+      applyLanguage(currentLang === 'en' ? 'ar' : 'en');
+      logEvent(currentLang === 'ar' ? 'تم التبديل إلى العربية (RTL).' : 'Switched to English (LTR).');
+    }
+
+    // ---------- INITIALIZATION ----------
+    window.onload = () => {
+      const savedWs = localStorage.getItem(STORAGE_KEYS.wsUrl);
+      if (savedWs) {
+        document.getElementById('ws-url-input').value = savedWs;
+        document.getElementById('footer-ws-url').textContent = savedWs;
+      }
+
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        const auto = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/floredor';
+        document.getElementById('ws-url-input').value = auto;
+        document.getElementById('footer-ws-url').textContent = auto;
+        connectWebSocket();
+      }
+
+      updateClock();
+      setInterval(updateClock, 1000);
+      applyLanguage(currentLang);
+      logEvent(t('logInit'));
+    };
+
+    function updateClock() {
+      const now = new Date();
+      const locale = currentLang === 'ar' ? 'ar-EG' : 'en-GB';
+      document.getElementById('live-time').textContent = now.toLocaleTimeString('en-GB');
+      document.getElementById('live-date').textContent = now.toLocaleDateString(locale, {
+        weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
+      });
+    }
+
+    function logEvent(msg, isAlert = false) {
+      const el = document.getElementById('latest-log');
+      const time = new Date().toLocaleTimeString('en-GB');
+      el.textContent = `[${time}] ${msg}`;
+      el.className = isAlert
+        ? 'font-mono text-red-400 font-semibold truncate'
+        : 'font-mono text-slate-300 truncate';
+    }
+
+    // ---------- LOGIN & PIN PAD ----------
+    function pressPin(digit) {
+      if (pinBuffer.length >= 8) return;
+      pinBuffer += digit;
+      document.getElementById('pin-input').value = pinBuffer;
+      document.getElementById('login-error').textContent = '';
+    }
+
+    function backspacePin() {
+      pinBuffer = pinBuffer.slice(0, -1);
+      document.getElementById('pin-input').value = pinBuffer;
+    }
+
+    function clearPin() {
+      pinBuffer = '';
+      document.getElementById('pin-input').value = '';
+      document.getElementById('login-error').textContent = '';
+    }
+
+    function attemptLogin() {
+      if (pinBuffer === DEMO_PIN) {
+        const screen = document.getElementById('login-screen');
+        screen.classList.add('opacity-0', 'pointer-events-none');
+        setTimeout(() => screen.classList.add('hidden'), 300);
+        logEvent(t('logAuth'));
+      } else {
+        document.getElementById('login-error').textContent = t('invalidPin');
+        pinBuffer = '';
+        document.getElementById('pin-input').value = '';
+      }
+    }
+
+    function lockScreen() {
+      pinBuffer = '';
+      document.getElementById('pin-input').value = '';
+      document.getElementById('login-error').textContent = '';
+      const screen = document.getElementById('login-screen');
+      screen.classList.remove('hidden');
+      requestAnimationFrame(() => screen.classList.remove('opacity-0', 'pointer-events-none'));
+      logEvent(t('logLocked'));
+    }
+
+    // ---------- WEBSOCKET BRIDGE (NODE-RED) ----------
+    function openSettingsModal() {
+      const m = document.getElementById('ws-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      const m = document.getElementById('ws-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function setWsStatusUI(connected, labelText) {
+      isConnectedWS = connected;
+      const dotClass = connected
+        ? 'w-2.5 h-2.5 rounded-full bg-emerald-400 led-pulse'
+        : 'w-2.5 h-2.5 rounded-full bg-amber-400 led-pulse';
+      document.getElementById('header-ws-dot').className = dotClass;
+      document.getElementById('login-ws-dot').className = dotClass;
+      document.getElementById('header-ws-label').textContent = labelText;
+      document.getElementById('login-ws-text').textContent = connected
+        ? t('wsConnected')
+        : t('wsReady');
+    }
+
+    let liveWanted = false;
+
+    function connectWebSocket() {
+      liveWanted = true;
+      const url = document.getElementById('ws-url-input').value.trim();
+      localStorage.setItem(STORAGE_KEYS.wsUrl, url);
+      document.getElementById('footer-ws-url').textContent = url;
+      closeSettingsModal();
+
+      try {
+        if (ws) { ws.onclose = null; ws.close(); }
+        ws = new WebSocket(url);
+        logEvent(`WS -> ${url}`);
+
+        ws.onopen = () => {
+          setWsStatusUI(true, t('wsLiveBadge'));
+          logEvent(t('wsConnected'));
+        };
+        ws.onmessage = (evt) => {
+          try {
+            const data = JSON.parse(evt.data);
+            handleNodeRedMessage(data);
+          } catch (e) {
+            logEvent('WS raw: ' + evt.data);
+          }
+        };
+        ws.onerror = () => {
+          setWsStatusUI(false, t('wsSimBadge'));
+          logEvent('Node-RED WS error -> Simulation Mode', true);
+        };
+        ws.onclose = () => {
+          if (liveWanted) setTimeout(() => { if (liveWanted && ws.readyState === WebSocket.CLOSED) connectWebSocket(); }, 3000);
+          if (isConnectedWS) {
+            setWsStatusUI(false, t('wsSimBadge'));
+            logEvent('WS closed -> Simulation Mode');
+          }
+        };
+      } catch (err) {
+        setWsStatusUI(false, t('wsSimBadge'));
+        logEvent('Invalid WS URL -> Simulation Mode', true);
+      }
+    }
+
+    function useSimulationMode() {
+      liveWanted = false;
+      if (ws) { ws.onclose = null; ws.close(); }
+      isConnectedWS = false;
+      setWsStatusUI(false, t('wsSimBadge'));
+      closeSettingsModal();
+      logEvent(t('wsReady'));
+    }
+
+    function sendWS(payload) {
+      if (isConnectedWS && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    function handleNodeRedMessage(data) {
+      if (data.state && data.state !== 'running') {
+        state.running = false;
+        document.getElementById('btn-start').disabled = false;
+        if (data.state === 'done') setStepUI('stepDone', 'badgeDone', 'w-2.5 h-2.5 rounded-full bg-emerald-400');
+        else setStepUI('stepStopped', 'badgeStopped', 'w-2.5 h-2.5 rounded-full bg-red-500');
+      }
+      if (typeof data.weight === 'number') {
+        state.scaleGrossKg = data.weight;
+        updateScaleUI();
+      }
+      if (data.qr) {
+        state.scannedQR = data.qr;
+        evaluateQR();
+      }
+      if (data.step) {
+        document.getElementById('current-step-text').textContent = data.step;
+      }
+      if (data.alarm) {
+        logEvent(`ALARM: ${data.alarm}`, true);
+      }
+    }
+
+    // ---------- QR VERIFICATION ----------
+    function simulateQR(isMatch) {
+      state.scannedQR = isMatch ? state.expectedQR : 'OIL-WRONG-999';
+      evaluateQR();
+    }
+
+    function evaluateQR() {
+      const scannedEl = document.getElementById('qr-scanned');
+      const badge = document.getElementById('qr-status-badge');
+      scannedEl.textContent = state.scannedQR || '---';
+
+      if (!state.scannedQR) {
+        state.qrStatus = 'WAITING';
+        badge.textContent = t('qrWaiting');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        scannedEl.className = 'font-mono font-bold text-slate-300 text-sm';
+        return;
+      }
+
+      if (state.scannedQR === state.expectedQR) {
+        state.qrStatus = 'MATCH';
+        badge.textContent = t('qrMatch');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        scannedEl.className = 'font-mono font-bold text-emerald-400 text-sm';
+        logEvent(t('logQrMatch', state.scannedQR));
+      } else {
+        state.qrStatus = 'MISMATCH';
+        badge.textContent = t('qrMismatch');
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-red-500/20 text-red-300 border border-red-500/40';
+        scannedEl.className = 'font-mono font-bold text-red-400 text-sm';
+        logEvent(t('logQrMismatch', state.expectedQR, state.scannedQR), true);
+      }
+    }
+
+    // ---------- RECIPE & CHEMICAL CARDS ----------
+    function onOilSliderChange(val) {
+      state.oilPct = parseInt(val, 10);
+      updateRecipeUI();
+    }
+
+    function toggleBaseLine(line, checked) {
+      state[line].enabled = checked;
+      document.getElementById(`${line}-dot`).className = checked
+        ? 'w-2 h-2 rounded-full bg-emerald-400'
+        : 'w-2 h-2 rounded-full bg-slate-600';
+      sendWS({ cmd: 'RECIPE_UPDATE', line, enabled: checked });
+    }
+
+    function updateRecipeUI() {
+      state.oilTargetKg = parseFloat(document.getElementById('oil-target-input').value) || 1.5;
+      state.oilCoastKg = parseFloat(document.getElementById('oil-coast-input').value) || 0.05;
+      const chemPct = 100 - state.oilPct;
+
+      document.getElementById('oil-pct-display').textContent = `${state.oilPct.toFixed(1)}%`;
+      document.getElementById('donut-oil-pct').textContent = `${state.oilPct}%`;
+      document.getElementById('legend-oil').textContent = `${state.oilPct}%`;
+      document.getElementById('legend-chem').textContent = `${chemPct}%`;
+      document.getElementById('donut-oil-arc').setAttribute('stroke-dasharray', `${state.oilPct} ${chemPct}`);
+
+      const activeCount = state.chemicals.filter(c => c.enabled).length;
+      document.getElementById('active-chems-summary').textContent = t('activeSummary', activeCount);
+    }
+
+    function renderChemicals() {
+      const grid = document.getElementById('chemicals-grid');
+      grid.innerHTML = '';
+      const localizedNames = t('chemNames');
+
+      state.chemicals.forEach((chem, idx) => {
+        const displayName = localizedNames[idx] || chem.name;
+        const card = document.createElement('div');
+        card.className = `p-3.5 rounded-xl border transition-all duration-200 ${
+          chem.active
+            ? 'bg-navy-800 border-gold-400 shadow-[0_0_15px_rgba(212,175,55,0.25)]'
+            : chem.enabled
+              ? 'bg-navy-950/90 border-navy-700'
+              : 'bg-navy-950/40 border-navy-800 opacity-65'
+        }`;
+
+        card.innerHTML = `
+          <div class="flex items-center justify-between mb-2.5">
+            <div>
+              <span class="font-mono text-[11px] text-gold-400 font-bold">${chem.code}</span>
+              <h3 class="text-sm font-bold text-white leading-tight">${displayName}</h3>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" ${chem.enabled ? 'checked' : ''} onchange="toggleChem(${idx}, this.checked)" class="sr-only peer" />
+              <div class="w-11 h-6 bg-navy-800 rounded-full peer peer-checked:after:translate-x-5 rtl:peer-checked:after:-translate-x-5 after:content-[''] after:absolute after:top-0.5 after:start-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500 border border-navy-700"></div>
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between text-xs mb-2.5">
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-400">${t('timerLabel')}</span>
+              <input type="number" step="0.5" min="0.5" max="60" value="${chem.timer}" onchange="setChemTimer(${idx}, this.value)"
+                class="w-12 text-center font-mono font-bold text-white bg-navy-900 border border-navy-700 rounded px-1 py-0.5" />
+              <span class="text-slate-400">${t('secUnit')}</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${
+              chem.enabled
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                : 'bg-slate-700/40 text-slate-400 border border-slate-600/30'
+            }">${chem.enabled ? t('activeBadge') : t('inactiveBadge')}</span>
+          </div>
+
+          <div class="w-full h-2 rounded-full bg-navy-900 overflow-hidden">
+            <div id="chem-prog-${idx}" class="h-full bg-gradient-to-r from-gold-500 to-emerald-400 transition-all duration-150" style="width: ${chem.progress}%;"></div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+      updateRecipeUI();
+    }
+
+    function toggleChem(idx, checked) {
+      state.chemicals[idx].enabled = checked;
+      renderChemicals();
+      sendWS({ cmd: 'RECIPE_UPDATE', chem: state.chemicals[idx].code, enabled: checked });
+    }
+
+    function setChemTimer(idx, val) {
+      state.chemicals[idx].timer = parseFloat(val) || 1.0;
+    }
+
+    // ---------- SCALE & STEP UI ----------
+    function cmdTare() {
+      state.scaleTareKg = state.scaleGrossKg;
+      updateScaleUI();
+      sendWS({ cmd: 'TARE' });
+      logEvent(t('logTare'));
+    }
+
+    function updateScaleUI() {
+      const net = Math.max(0, state.scaleGrossKg - state.scaleTareKg);
+      document.getElementById('scale-readout').textContent = net.toFixed(3);
+      const pct = Math.min(100, (net / state.oilTargetKg) * 100);
+      document.getElementById('scale-progress').style.width = `${pct}%`;
+
+      pulseToggle = !pulseToggle;
+      document.getElementById('scale-wd-dot').className = state.running && pulseToggle
+        ? 'inline-block w-2 h-2 rounded-full bg-emerald-400 me-1'
+        : 'inline-block w-2 h-2 rounded-full bg-slate-600 me-1';
+    }
+
+    function refreshStepBadgeUI() {
+      const stepEl = document.getElementById('current-step-text');
+      if (state.stepKey === 'stepChem' && state.stepChemMeta) {
+        const names = t('chemNames');
+        const name = names[state.stepChemMeta.idx] || state.stepChemMeta.name;
+        stepEl.textContent = t('stepChem', state.stepChemMeta.code, name);
+      } else {
+        stepEl.textContent = t(state.stepKey);
+      }
+      document.getElementById('sys-state-badge').textContent = t(state.badgeKey);
+      document.getElementById('sys-led').className = state.ledClass;
+    }
+
+    function setStepUI(stepKey, badgeKey = null, ledClass = null, chemMeta = null) {
+      state.stepKey = stepKey;
+      state.stepChemMeta = chemMeta;
+      if (badgeKey) state.badgeKey = badgeKey;
+      if (ledClass) state.ledClass = ledClass;
+      refreshStepBadgeUI();
+    }
+
+    // ---------- START / STOP & SIMULATION ENGINE ----------
+    function cmdStart() {
+      if (state.running) return;
+      if (liveWanted && !isConnectedWS) { logEvent('START blocked: Node-RED disconnected', true); return; }
+      if (state.qrStatus !== 'MATCH') {
+        logEvent(t('logBlockedQr'), true);
+        setStepUI('stepQrLock', 'badgeLocked', 'w-2.5 h-2.5 rounded-full bg-amber-400 led-pulse');
+        return;
+      }
+
+      sendWS({ cmd: 'START', recipe: state });
+      state.running = true;
+      state.scaleGrossKg = state.scaleTareKg;
+      state.chemicals.forEach(c => { c.progress = 0; c.active = false; });
+      renderChemicals();
+
+      document.getElementById('btn-start').disabled = true;
+      setStepUI('stepOil', 'badgeRunning', 'w-2.5 h-2.5 rounded-full bg-emerald-400 led-pulse');
+      logEvent(t('logStartOil'));
+
+      if (!isConnectedWS) {
+        runOilSimulation();
+      }
+    }
+
+    function cmdStop() {
+      clearInterval(simTimer);
+      simTimer = null;
+      state.running = false;
+      state.chemicals.forEach(c => c.active = false);
+      renderChemicals();
+      document.getElementById('btn-start').disabled = false;
+      setStepUI('stepStopped', 'badgeStopped', 'w-2.5 h-2.5 rounded-full bg-red-500');
+      sendWS({ cmd: 'STOP' });
+      if (liveWanted && !isConnectedWS) logEvent('STOP NOT SENT - press the physical E-STOP', true);
+      logEvent(t('logStop'), true);
+    }
+
+    function runOilSimulation() {
+      const stopPoint = Math.max(0.05, state.oilTargetKg - state.oilCoastKg);
+      simTimer = setInterval(() => {
+        if (!state.running) return;
+        state.scaleGrossKg += 0.06;
+        updateScaleUI();
+
+        if ((state.scaleGrossKg - state.scaleTareKg) >= stopPoint) {
+          clearInterval(simTimer);
+          const netStr = (state.scaleGrossKg - state.scaleTareKg).toFixed(3);
+          logEvent(t('logOilCoast', netStr, state.oilCoastKg));
+          runWaterStep();
+        }
+      }, 160);
+    }
+
+    function runWaterStep() {
+      if (!state.running) return;
+      if (!state.water.enabled) { runAlcoholStep(); return; }
+      setStepUI('stepWater', 'badgeRunning', 'w-2.5 h-2.5 rounded-full bg-sky-400 led-pulse');
+      logEvent(t('logWater', state.water.timer));
+      simTimer = setTimeout(runAlcoholStep, Math.min(state.water.timer * 400, 2200));
+    }
+
+    function runAlcoholStep() {
+      if (!state.running) return;
+      if (!state.alcohol.enabled) { runChemicalStep(0); return; }
+      setStepUI('stepAlcohol', 'badgeRunning', 'w-2.5 h-2.5 rounded-full bg-purple-400 led-pulse');
+      logEvent(t('logAlcohol', state.alcohol.timer));
+      simTimer = setTimeout(() => runChemicalStep(0), Math.min(state.alcohol.timer * 400, 2000));
+    }
+
+    function runChemicalStep(idx) {
+      if (!state.running) return;
+      if (idx >= state.chemicals.length) {
+        state.running = false;
+        document.getElementById('btn-start').disabled = false;
+        setStepUI('stepDone', 'badgeDone', 'w-2.5 h-2.5 rounded-full bg-emerald-400');
+        logEvent(t('logDone'));
+        return;
+      }
+
+      const chem = state.chemicals[idx];
+      if (!chem.enabled) {
+        runChemicalStep(idx + 1);
+        return;
+      }
+
+      chem.active = true;
+      renderChemicals();
+      const localizedName = t('chemNames')[idx] || chem.name;
+      setStepUI('stepChem', 'badgeRunning', 'w-2.5 h-2.5 rounded-full bg-gold-400 led-pulse', { idx, code: chem.code, name: chem.name });
+      logEvent(t('logChem', chem.code, localizedName));
+
+      let p = 0;
+      simTimer = setInterval(() => {
+        if (!state.running) return;
+        p += 20;
+        chem.progress = Math.min(100, p);
+        const bar = document.getElementById(`chem-prog-${idx}`);
+        if (bar) bar.style.width = `${chem.progress}%`;
+
+        if (p >= 100) {
+          clearInterval(simTimer);
+          chem.active = false;
+          renderChemicals();
+          runChemicalStep(idx + 1);
+        }
+      }, 220);
+    }
+  </script>
+
+<button id="tp-open" style="position:fixed;bottom:16px;left:16px;z-index:40" class="px-4 py-3 rounded-xl bg-amber-500 text-black font-bold">🔧 لوحة الاختبار</button>
+<div id="tp" dir="rtl" style="position:fixed;inset:0;z-index:45;display:none;overflow:auto;background:#0b1224" class="p-4 text-white">
+  <div class="max-w-3xl mx-auto">
+    <div class="flex gap-2 mb-3">
+      <button id="tp-mode" class="flex-1 py-3 rounded-xl font-bold"></button>
+      <button id="tp-stop" class="flex-1 py-3 rounded-xl font-bold bg-red-600">إيقاف الكل</button>
+      <button id="tp-close" class="px-4 py-3 rounded-xl bg-slate-700">إغلاق</button>
+    </div>
+    <p id="tp-msg" class="mb-3 text-amber-300 text-sm"></p>
+    <div id="tp-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+  </div>
+</div>
+<script>
+(() => {
+  const IO = [["0.0", "مضخة المياه"], ["0.1", "المحبس الخامس"], ["0.2", "مضخة كحول 96%"], ["0.3", "مضخة كحول 99%"], ["0.4", "مضخة الزيت"], ["0.5", "محبس الزيت"], ["1.3", "مضخة كيميكال 1"], ["1.4", "مضخة كيميكال 2"], ["1.5", "مضخة كيميكال 3"], ["1.6", "مضخة كيميكال 4"], ["1.7", "مضخة كيميكال 5"], ["1.0", "مضخة كيميكال 6"], ["1.1", "مضخة كيميكال 7"], ["1.2", "مضخة كيميكال 8"]];
+  const on = {};
+  let manual = false;
+  const $ = (id) => document.getElementById(id);
+  const live = () => isConnectedWS && ws && ws.readyState === WebSocket.OPEN;
+  function draw() {
+    $('tp-mode').textContent = manual ? 'الوضع اليدوي شغال (اضغط للقفل)' : 'تفعيل الوضع اليدوي';
+    $('tp-mode').className = 'flex-1 py-3 rounded-xl font-bold ' + (manual ? 'bg-emerald-600' : 'bg-slate-700');
+    $('tp-msg').textContent = live() ? '' : 'مفيش اتصال بـ Node-RED. الحالة المعروضة ممكن تكون قديمة.';
+    IO.forEach(([a, name], i) => {
+      const b = $('tp-b' + i);
+      b.textContent = name + ' — ' + (on[a] ? 'شغال' : 'واقف') + ' (Q' + a + ')';
+      b.className = 'py-5 px-2 rounded-xl font-bold ' + (on[a] ? 'bg-emerald-600' : 'bg-slate-800') + (manual && live() ? '' : ' opacity-50');
+      b.disabled = !(manual && live());
+    });
+  }
+  IO.forEach(([a], i) => {
+    const b = document.createElement('button');
+    b.id = 'tp-b' + i;
+    b.onclick = () => sendWS({ cmd: 'MANUAL_SET', io: a, on: !on[a] });
+    $('tp-grid').appendChild(b);
+  });
+  const base = handleNodeRedMessage;
+  handleNodeRedMessage = (d) => {
+    if (d.io) on[d.io] = d.on;
+    else if ('manual' in d) manual = d.manual;
+    else if (!('running' in d)) { base(d); if (d.alarm) $('tp-msg').textContent = d.alarm; return; }
+    draw();
+  };
+  $('tp-open').onclick = () => { $('tp').style.display = 'block'; draw(); };
+  $('tp-close').onclick = () => { sendWS({ cmd: 'MANUAL_MODE', on: false }); $('tp').style.display = 'none'; };
+  $('tp-mode').onclick = () => sendWS({ cmd: 'MANUAL_MODE', on: !manual });
+  $('tp-stop').onclick = () => { if (!live()) $('tp-msg').textContent = 'الأمر متبعتش! استخدم زرار الطوارئ.'; sendWS({ cmd: 'STOP' }); };
+  setInterval(() => { if (manual && $('tp').style.display === 'block') sendWS({ cmd: 'PING' }); }, 1000);
+  setInterval(() => { if (!live()) draw(); }, 2000);
+})();
+</script>
+</body>
+</html>
